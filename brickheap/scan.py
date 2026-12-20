@@ -48,6 +48,8 @@ class ScanItem:
     color: str | None = None
     color_delta: float | None = None
     color_confidence: str | None = None
+    area: float | None = None                # piece mask area, px²
+    polygon: list[list[float]] | None = None  # silhouette polygon [[x, y], ...]
     reason: str | None = None       # why status == "review"
 
     def as_dict(self) -> dict:
@@ -57,6 +59,8 @@ class ScanItem:
             d["id_score"] = round(self.id_score, 3)
         if self.color_delta is not None:
             d["color_delta"] = round(self.color_delta, 1)
+        if self.polygon is not None:
+            d["polygon"] = [[round(x, 1), round(y, 1)] for x, y in self.polygon]
         return d
 
 
@@ -151,6 +155,8 @@ def scan_photo(
     tiles: int = 1,
     overlap: float = 0.2,
     rounds: int = 6,
+    masks: bool = True,
+    sam_checkpoint: str | None = None,
     log=None,
 ) -> ScanResult:
     """Detect every brick on the photo, identify and colour it.
@@ -183,6 +189,37 @@ def scan_photo(
                  det_score=float(d.score), votes=int(getattr(d, "votes", 1)))
         for i, d in enumerate(detections)
     ]
+
+    # ---- per-piece silhouette (box → SAM / GrabCut mask → polygon) ------
+    if masks and items:
+        try:
+            import numpy as np
+            from . import masks as masks_mod
+            rgb = np.asarray(image.convert("RGB"))
+            sam_masks = None
+            if sam_checkpoint:
+                try:
+                    seg = masks_mod.SamSegmenter(sam_checkpoint)
+                    sam_masks = seg.masks_for_boxes(rgb, [it.box for it in items])
+                    if log:
+                        log(f"SAM masks: {len(sam_masks)} boxes")
+                except Exception as exc:  # noqa: BLE001 — fall back to GrabCut
+                    sam_masks = None
+                    if log:
+                        log(f"SAM unavailable ({exc}); using GrabCut masks")
+            for i, it in enumerate(items):
+                if sam_masks is not None and i < len(sam_masks):
+                    m = sam_masks[i]
+                else:
+                    m = masks_mod.refine_mask(rgb, it.box)
+                if m is None or not m.any():
+                    it.area = float(max(0.0, it.box[2] - it.box[0]) * max(0.0, it.box[3] - it.box[1]))
+                    it.polygon = masks_mod.box_polygon(it.box)
+                else:
+                    it.area = float(m.sum())
+                    it.polygon = masks_mod.mask_to_polygon(m) or masks_mod.box_polygon(it.box)
+        except ImportError:  # numpy missing → leave polygons empty
+            pass
 
     # ---- identify -------------------------------------------------------
     if client is not None and items:

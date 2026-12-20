@@ -253,7 +253,8 @@ def cmd_scan(args) -> int:
     result = scan_photo(
         conn, args.photo, detector, client=client, min_id_score=args.min_id_score,
         colors=not args.no_color, workers=args.workers,
-        multipass=args.multi, tiles=args.tiles, rounds=args.rounds, log=print,
+        multipass=args.multi, tiles=args.tiles, rounds=args.rounds,
+        masks=not args.no_masks, sam_checkpoint=args.sam, log=print,
     )
 
     if args.out:
@@ -312,6 +313,15 @@ def cmd_scan(args) -> int:
         ignore_colors=args.no_color,
     )
     _print_table(results, show_missing=args.show_missing)
+    return 0
+
+
+def cmd_draw(args) -> int:
+    scan = json.loads(Path(args.scan).read_text(encoding="utf-8"))
+    from .viz import draw_scan
+    out = draw_scan(args.photo, scan, args.out, size=args.size or None,
+                    alpha=args.alpha, only_ok=args.only_ok)
+    print(f"wrote {out}")
     return 0
 
 
@@ -377,6 +387,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="detect only (no API calls): shows boxes, inventory will be empty")
     sc.add_argument("--no-color", action="store_true",
                     help="ignore colours: shape-only matching (a red 2x4 counts as any 2x4)")
+    sc.add_argument("--no-masks", action="store_true",
+                    help="skip per-piece silhouette masks (GrabCut) — faster, boxes only")
+    sc.add_argument("--sam", metavar="CHECKPOINT",
+                    help="MobileSAM checkpoint (.pt, ~39 MB) → silhouette masks via SAM box prompts "
+                         "instead of GrabCut (needs the optional mobile_sam package; Apache-2.0)")
     sc.add_argument("--no-builds", action="store_true", help="stop after the inventory (no build suggestions)")
     sc.add_argument("--out", metavar="FILE", help="write the full scan report JSON")
     sc.add_argument("--show-items", type=int, default=40, dest="show_items",
@@ -399,6 +414,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("demo", help="self-check: a set's inventory must find the set itself")
     d.set_defaults(func=cmd_demo)
+
+    dr = sub.add_parser("draw", help="draw a scan report on the photo (silhouettes + ids)")
+    dr.add_argument("scan", help="scan report JSON (brickheap scan --out scan.json)")
+    dr.add_argument("photo", help="original photo")
+    dr.add_argument("-o", "--out", required=True, help="output image (jpg)")
+    dr.add_argument("--size", type=int, default=1800, help="max side of the preview (0 = original)")
+    dr.add_argument("--alpha", type=int, default=70, help="fill opacity 0..255 (default 70)")
+    dr.add_argument("--only-ok", action="store_true", dest="only_ok",
+                    help="draw only identified pieces")
+    dr.set_defaults(func=cmd_draw)
 
     return p
 

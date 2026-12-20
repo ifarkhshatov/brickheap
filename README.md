@@ -140,6 +140,20 @@ detector runs many times and the evidence is merged (`brickheap/multipass.py`):
   each piece keeps the score-weighted mean box and `votes` = how many passes
   found it (shown in the `V` column).
 
+**Silhouettes, not boxes.** Every detection box is turned into the piece's own
+outline (`brickheap/masks.py`): GrabCut inside the box on a CLAHE-enhanced
+image by default, or MobileSAM box prompts with `--sam mobile_sam.pt`
+(Apache-2.0, needs the `mobile_sam` package) for tighter outlines — a 1536×2048
+photo with 100 pieces takes ~40 s on CPU. The scan report stores `area` (px²)
+and `polygon` per piece, and
+
+```bash
+python3 -m brickheap draw scan.json pile.jpg -o overlay.jpg
+```
+
+draws the silhouettes on the photo (green = identified, orange = needs review)
+with item numbers.
+
 What happens:
 
 1. **Detect** — a single-class YOLO11n detector (ONNX Runtime, CPU) finds every
