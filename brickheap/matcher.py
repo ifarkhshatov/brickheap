@@ -73,9 +73,15 @@ def match(
     min_pieces: int = 0,
     include_minifigs: bool = False,
     sort: str = "missing",
+    ignore_colors: bool = False,
     exclude: set[str] | None = None,
 ) -> list[BuildMatch]:
-    """Find builds that ``inventory`` can make (fully or with a few missing parts)."""
+    """Find builds that ``inventory`` can make (fully or with a few missing parts).
+
+    ``ignore_colors=True`` treats the inventory as a multiset of part shapes:
+    a red 2×4 satisfies a blue 2×4 (``missing`` is then the shape-only count;
+    colours of the missing pieces in ``missing_parts`` are the demanded ones).
+    """
     if not inventory:
         return []
     if sort not in SORTS:
@@ -127,12 +133,17 @@ def match(
         required = m[5]
         if required <= 0 or required < min_pieces:
             continue
-        matched = 0
         dshape: dict[str, int] = defaultdict(int)
-        for part, color_id, qty in rows:
-            got = have.get((part, color_id), 0)
-            matched += qty if got >= qty else got
+        for part, _color_id, qty in rows:
             dshape[part] += qty
+        shape_matched = sum(min(have_shape[p], q) for p, q in dshape.items())
+        if ignore_colors:
+            matched = shape_matched
+        else:
+            matched = 0
+            for part, color_id, qty in rows:
+                got = have.get((part, color_id), 0)
+                matched += qty if got >= qty else got
         missing = required - matched
         if missing > max_missing:
             continue
@@ -142,7 +153,6 @@ def match(
         minifigs = m[7]
         if not include_minifigs and minifigs > 0:
             continue
-        shape_matched = sum(min(have_shape[p], q) for p, q in dshape.items())
         flex_missing = required - shape_matched
         bm = BuildMatch(
             set_num=sn, name=m[1], year=m[2], theme=m[3], num_parts=m[4],
@@ -179,14 +189,31 @@ def match(
                 color_names[cid] = name
         for _, bm, rows in top:
             lacks: list[MissingPart] = []
-            for part, color_id, qty in rows:
-                lack = qty - have.get((part, color_id), 0)
-                if lack > 0:
-                    lacks.append(MissingPart(
-                        part_num=part, name=part_names.get(part, part),
-                        color_id=color_id, color=color_names.get(color_id, str(color_id)),
-                        qty=lack,
-                    ))
+            if ignore_colors:
+                # shape-only: allocate the available pieces of each part across
+                # the demanded colours (largest demand first)
+                for part in sorted({p for p, _, _ in rows}):
+                    supply = have_shape.get(part, 0)
+                    part_rows = sorted((r for r in rows if r[0] == part), key=lambda r: (-r[2], r[1]))
+                    for _p, color_id, qty in part_rows:
+                        take = min(qty, supply)
+                        supply -= take
+                        lack = qty - take
+                        if lack > 0:
+                            lacks.append(MissingPart(
+                                part_num=part, name=part_names.get(part, part),
+                                color_id=color_id, color=color_names.get(color_id, str(color_id)),
+                                qty=lack,
+                            ))
+            else:
+                for part, color_id, qty in rows:
+                    lack = qty - have.get((part, color_id), 0)
+                    if lack > 0:
+                        lacks.append(MissingPart(
+                            part_num=part, name=part_names.get(part, part),
+                            color_id=color_id, color=color_names.get(color_id, str(color_id)),
+                            qty=lack,
+                        ))
             lacks.sort(key=lambda x: (-x.qty, x.name, x.part_num))
             bm.missing_parts = lacks
 

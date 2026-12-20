@@ -14,18 +14,20 @@ no `LICENSE` file — even when its README claims MIT — it is **not** used.
 |---|---|---|---|
 | [Rebrickable CSV dumps](https://rebrickable.com/downloads/) | Downloaded at runtime by `brickheap catalog update` into the user's cache; not in git. Catalog data: sets, parts, colours, inventories. | Free for personal and commercial use **provided Rebrickable is acknowledged as the data source**; the data belongs to Rebrickable. | ✅ with attribution (in README and here). Code and data stay separate: the MIT licence covers our code, not Rebrickable's data. |
 | Python standard library | Everything: CLI, SQLite, HTTP, gzip, csv, json, unittest | PSF licence | ✅ |
+| numpy, Pillow, onnxruntime (extra `brickheap[scan]`) | Optional inference dependencies for `brickheap scan` | BSD-3 (numpy), MIT-CMU (Pillow), MIT (onnxruntime) | ✅ installed by pip, not vendored |
+| [Brickognize API](https://api.brickognize.com/docs) | Optional part identifier inside `brickheap scan`: crop → top-k part candidates. Skipped with `--no-identify`, never called by the matcher. | Free, keyless. ToS: materials "for personal, non-commercial transitory viewing only"; uploaded content is licensed to the service (incl. training ML models). | ⚠️ Personal use only. Not a dependency of the MIT code; for a commercial build — written permission or our own classifier. Documented in the scan help and README. |
+| [Spiled_LEGO_Bricks](https://www.kaggle.com/datasets/migueldilalla/spiled-lego-bricks) | Our detector weights are trained on it (1803 real pile photos, YOLO labels, single class "brick"). Dataset is not bundled — downloaded from Kaggle. | Apache-2.0 | ✅ attribution (this file). The weights trained on it are our own artefact. |
 
-No third-party code has been copied into this repository. No pip dependencies.
+No third-party code has been copied into this repository. No pip dependencies for
+the catalog/matcher core.
 
-## Planned / optional (stage 2+, training, instructions)
+## Planned / optional (next stages)
 
 | Component | Planned use | Licence / terms | Verdict |
 |---|---|---|---|
-| [Brickognize API](https://api.brickognize.com/docs) | Optional part identifier: crop → top-k part candidates (stage 2 connector). Not shipped, not required. | Free, keyless. ToS: materials "for personal, non-commercial transitory viewing only"; uploaded content is licensed to the service (incl. training ML models). | ⚠️ Personal use only. Not a dependency of the MIT code; for a commercial build — written permission or our own model. Documented in the connector help. |
 | [pvrancx/legobricks](https://huggingface.co/datasets/pvrancx/legobricks) | Training data for our own part classifier (1000 parts × 400 renders) | Apache-2.0 | ✅ attribution + licence notice if we redistribute the dataset or a model trained on it; not bundled in git |
 | [LDraw Parts Library](https://www.ldraw.org/) + [LDraw OMR](https://omr.ldraw.org/) | 3D part geometry and official-set models for instruction rendering | CC BY 2.0 (LDraw) | ✅ attribution; not bundled in git |
 | [codepawl/ldraw-bricks-glb](https://huggingface.co/datasets/codepawl/ldraw-bricks-glb) | Optional GLB conversion of LDraw parts for browser rendering | CC BY 4.0 | ✅ attribution; not bundled in git |
-| [Spiled_LEGO_Bricks](https://www.kaggle.com/datasets/migueldilalla/spiled-lego-bricks) | Detector training: 1803 real pile photos, YOLO labels | Apache-2.0 | ✅ attribution; not bundled in git |
 | [brickfolio](https://github.com/drwjkirkpatrick-web/brickfolio), [brickscope](https://github.com/NazarLysyi/brickscope) | Reference for ideas; if any code is copied — MIT notice + copyright line in the file/commit | MIT | ✅ only with the MIT copyright notice preserved |
 | [Tramacsoft Brickognize dataset](https://www.tramacsoft.com/wp-content/uploads/2022/12/brickognize_dataset.zip) | Optional benchmark for detection | Terms not stated on the page | ❓ check before use; benchmark-only unless licence is explicit |
 

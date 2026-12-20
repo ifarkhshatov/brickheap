@@ -30,7 +30,7 @@ def load_inventory_file(path) -> list[dict]:
     if stripped.startswith("{") or stripped.startswith("["):
         data = json.loads(text)
         if isinstance(data, dict):
-            items = data.get("parts", data.get("items", []))
+            items = data.get("parts", data.get("inventory", data.get("items", [])))
         else:
             items = data
         if not isinstance(items, list):
@@ -68,6 +68,14 @@ def _item_get(item: dict, *names, default=None):
         if n in item and item[n] is not None:
             return item[n]
     return default
+
+
+def bl_to_rebrickable(conn, ext_id: str) -> list[str]:
+    """Rebrickable part numbers for a BrickLink id, best candidate first."""
+    rows = [r[0] for r in conn.execute(
+        "SELECT part_num FROM part_external WHERE system='BL' AND ext_id=?", (str(ext_id),))]
+    rows.sort(key=lambda p: (p != ext_id, len(p), p))
+    return rows
 
 
 def resolve_inventory(conn, items: list[dict]):

@@ -16,6 +16,13 @@ from brickheap.cli import main as cli_main
 from brickheap.inventory import load_inventory_file, resolve_inventory
 from brickheap.matcher import match
 
+try:  # optional scan extras: numpy + pillow
+    import numpy as _np  # noqa: F401
+    import PIL  # noqa: F401
+    HAVE_SCAN_DEPS = True
+except ImportError:  # pragma: no cover
+    HAVE_SCAN_DEPS = False
+
 PARTS = [
     ("3001", "Brick 2 x 4", 11, "Plastic"),
     ("3003", "Brick 2 x 2", 11, "Plastic"),
@@ -297,6 +304,93 @@ class CliTests(Base):
         data = json.loads(out)
         self.assertEqual(data["parts"][0]["part_num"], "3001")
         self.assertEqual(data["parts"][0]["qty"], 2)
+
+
+@unittest.skipUnless(HAVE_SCAN_DEPS, "scan extras (numpy, pillow) are not installed")
+class ScanComponentsTests(Base):
+    """Detector decoding, colour lab and colour-agnostic matching (no model, no network)."""
+
+    def test_decode_yolo_output(self):
+        import numpy as np
+        from brickheap.detector import decode_yolo_output
+
+        raw = np.zeros((1, 5, 6), dtype=np.float32)
+        raw[0, :, 0] = [100, 100, 40, 20, 0.90]   # kept: box (80, 90, 120, 110)
+        raw[0, :, 1] = [102, 100, 40, 20, 0.80]   # overlaps #0 → suppressed by NMS
+        raw[0, :, 2] = [300, 300, 40, 20, 0.70]   # kept: box (280, 290, 320, 310)
+        raw[0, :, 3] = [500, 500, 40, 20, 0.20]   # below conf
+        dets = decode_yolo_output(raw, imgsz=640, scale=1.0, pad_x=0, pad_y=0,
+                                  img_w=640, img_h=640, conf=0.25, iou=0.45)
+        self.assertEqual(len(dets), 2)
+        self.assertAlmostEqual(dets[0].score, 0.90, places=5)
+        for got, want in zip(dets[0].box, (80, 90, 120, 110)):
+            self.assertAlmostEqual(got, want, places=3)
+        for got, want in zip(dets[1].box, (280, 290, 320, 310)):
+            self.assertAlmostEqual(got, want, places=3)
+
+    def test_decode_letterbox_mapping(self):
+        import numpy as np
+        from brickheap.detector import decode_yolo_output
+
+        raw = np.zeros((1, 5, 6), dtype=np.float32)
+        raw[0, :, 0] = [100, 100, 40, 20, 0.9]
+        # scale 0.5, pad_x 20, pad_y 0: x=(cx-20±w/2)/0.5, y=(cy±h/2)/0.5
+        dets = decode_yolo_output(raw, imgsz=640, scale=0.5, pad_x=20, pad_y=0,
+                                  img_w=1280, img_h=640, conf=0.25, iou=0.45)
+        self.assertEqual(len(dets), 1)
+        for got, want in zip(dets[0].box, (120, 180, 200, 220)):
+            self.assertAlmostEqual(got, want, places=3)
+
+    def test_rgb_to_lab(self):
+        from brickheap.color import rgb_to_lab
+        white = rgb_to_lab((255, 255, 255))
+        self.assertAlmostEqual(float(white[0]), 100.0, places=1)
+        self.assertAlmostEqual(float(white[1]), 0.0, places=1)
+        self.assertAlmostEqual(float(white[2]), 0.0, places=1)
+        black = rgb_to_lab((0, 0, 0))
+        self.assertAlmostEqual(float(black[0]), 0.0, places=3)
+
+    def test_estimate_color_red(self):
+        from PIL import Image
+        from brickheap.color import estimate_color, load_palette
+        palette = load_palette(self.conn)
+        img = Image.new("RGB", (100, 100), (200, 30, 10))
+        guess = estimate_color(img, (10, 10, 90, 90), palette)
+        self.assertIsNotNone(guess)
+        assert guess is not None
+        self.assertEqual(guess.name, "Red")
+        self.assertLess(guess.delta, 10)
+
+    def test_matcher_ignore_colors(self):
+        inv = {("3001", 15): 2}  # two WHITE 2x4 bricks; S-1 needs RED ones
+        res = match(self.conn, inv, limit=10, max_missing=0, min_coverage=1.0, ignore_colors=True)
+        self.assertEqual([r.set_num for r in res], ["S-3", "S-1"])
+        res2 = match(self.conn, inv, limit=10, max_missing=0, min_coverage=1.0)
+        self.assertEqual(res2, [])
+
+    def test_matcher_ignore_colors_missing_details(self):
+        inv = {("3001", 4): 1}
+        res = match(self.conn, inv, limit=10, max_missing=1, min_coverage=0.3, ignore_colors=True)
+        s1 = next(r for r in res if r.set_num == "S-1")
+        self.assertEqual(s1.missing, 1)
+        self.assertEqual(len(s1.missing_parts), 1)
+        self.assertEqual((s1.missing_parts[0].part_num, s1.missing_parts[0].qty), ("3001", 1))
+
+    def test_multipart_body(self):
+        from brickheap.identify import _multipart
+        body, boundary = _multipart("query_image", "crop.png", b"PNGDATA")
+        self.assertIn(b'name="query_image"', body)
+        self.assertIn(b"PNGDATA", body)
+        self.assertIn(boundary.encode(), body)
+
+    def test_scan_report_inventory_is_loadable(self):
+        inv_file = self.tmp / "scan_like.json"
+        inv_file.write_text(json.dumps({
+            "photo": "x.jpg", "detected": 2,
+            "inventory": [{"part_num": "3001", "color_id": 4, "color": "Red", "qty": 2}],
+        }))
+        self.assertEqual(load_inventory_file(inv_file),
+                         [{"part_num": "3001", "color_id": 4, "color": "Red", "qty": 2}])
 
 
 if __name__ == "__main__":

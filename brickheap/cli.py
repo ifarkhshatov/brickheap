@@ -226,9 +226,113 @@ def cmd_demo(args) -> int:
     return 0 if ok_full and rank else 1
 
 
+def cmd_scan(args) -> int:
+    conn = open_db(db_path(args))
+    model = args.model or os.environ.get("BRICKHEAP_MODEL") or str(
+        default_home() / "models" / "brick-det.onnx")
+    if not Path(model).exists():
+        sys.exit(
+            f"detector model not found: {model}\n"
+            "Put a single-class YOLO ONNX detector ('brick') there, or pass --model PATH,\n"
+            "or set BRICKHEAP_MODEL. See README → 'Scan a photo'."
+        )
+    try:
+        from .detector import Detector
+        from .scan import scan_photo
+    except ImportError as exc:  # numpy / pillow / onnxruntime missing
+        sys.exit(
+            f"scan needs extra packages ({exc}). Install:  pip install 'brickheap[scan]'"
+        )
+
+    detector = Detector(model, conf=args.conf, iou=args.iou)
+    client = None
+    if not args.no_identify:
+        from .identify import BrickognizeClient
+        client = BrickognizeClient(workers=args.workers)
+
+    result = scan_photo(
+        conn, args.photo, detector, client=client, min_id_score=args.min_id_score,
+        colors=not args.no_color, workers=args.workers, log=print,
+    )
+
+    if args.out:
+        Path(args.out).write_text(
+            json.dumps(result.as_dict(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"scan report → {args.out}")
+
+    inv = result.inventory
+    summary = inventory_summary(conn, inv)
+
+    if args.json:
+        results = match(
+            conn, inv, limit=args.limit, max_missing=args.max_missing,
+            min_coverage=args.min_coverage, min_pieces=args.min_pieces,
+            include_minifigs=args.include_minifigs, sort=args.sort,
+            ignore_colors=args.no_color,
+        )
+        print(json.dumps({"scan": result.as_dict(), "builds": [r.as_dict() for r in results]},
+                         ensure_ascii=False, indent=1))
+        return 0
+
+    print(f"Photo: {result.photo} ({result.width}×{result.height})")
+    print(f"Detected {result.detected} pieces · identified {result.identified}")
+    print()
+    print(f"  {'#':>3}  {'BOX (x1,y1→x2,y2)':<24} {'PART':<11} {'NAME':<32} {'ID':>5}  COLOR")
+    for it in result.items[: args.show_items]:
+        box = f"{it.box[0]:.0f},{it.box[1]:.0f}→{it.box[2]:.0f},{it.box[3]:.0f}"
+        score = f"{it.id_score:.2f}" if it.id_score is not None else "  - "
+        if it.color:
+            col = f"{it.color} (ΔE {it.color_delta:.0f})"
+        elif it.status == "review":
+            col = "—  " + (it.reason or "review")
+        else:
+            col = ""
+        print(f"  {it.index:>3}  {box:<24} {_clip(it.part_num or '?', 11):<11} "
+              f"{_clip(it.name or '?', 32):<32} {score:>5}  {col}")
+    if len(result.items) > args.show_items:
+        print(f"  … {len(result.items) - args.show_items} more items (see --out / --show-items)")
+    review = result.review_items
+    if review:
+        print(f"  needs review: {len(review)} — " +
+              "; ".join(f"#{it.index}: {it.reason}" for it in review[:4]))
+    print()
+    if args.no_color:
+        print(f"Inventory: {summary['pieces']} pcs · {summary['distinct_parts']} distinct parts "
+              f"(colour ignored)")
+    else:
+        print(f"Inventory: {summary['pieces']} pcs · {summary['distinct_parts']} distinct parts · "
+              f"{summary['distinct_colors']} colors")
+    if args.no_builds:
+        return 0
+    results = match(
+        conn, inv, limit=args.limit, max_missing=args.max_missing,
+        min_coverage=args.min_coverage, min_pieces=args.min_pieces,
+        include_minifigs=args.include_minifigs, sort=args.sort,
+        ignore_colors=args.no_color,
+    )
+    _print_table(results, show_missing=args.show_missing)
+    return 0
+
+
 # --------------------------------------------------------------------------
 # argument parser
 # --------------------------------------------------------------------------
+
+def add_build_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--limit", "-n", type=int, default=25, help="max builds to show (default 25)")
+    parser.add_argument("--max-missing", type=int, default=5, help="max missing pieces (default 5)")
+    parser.add_argument("--min-coverage", type=float, default=0.6,
+                        help="min share of the build's parts you must already have (default 0.6)")
+    parser.add_argument("--min-pieces", type=int, default=0,
+                        help="skip builds smaller than N pieces (e.g. 20 to hide 1-piece promo sets)")
+    parser.add_argument("--sort", choices=SORTS, default="missing",
+                        help="missing = fewest missing first, easiest first (default); "
+                             "matched = also maximise used found parts; coverage; easy")
+    parser.add_argument("--include-minifigs", action="store_true",
+                        help="also suggest sets that require minifigures (off by default)")
+    parser.add_argument("--show-missing", type=int, default=2, metavar="N",
+                        help="after each group print missing-parts list for first N builds (0 = off)")
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -248,21 +352,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("builds", help="what can I build with this inventory?")
     b.add_argument("--inventory", "-i", required=True, help="inventory JSON/CSV file")
-    b.add_argument("--limit", "-n", type=int, default=25, help="max builds to show (default 25)")
-    b.add_argument("--max-missing", type=int, default=5, help="max missing pieces (default 5)")
-    b.add_argument("--min-coverage", type=float, default=0.6,
-                   help="min share of the build's parts you must already have (default 0.6)")
-    b.add_argument("--min-pieces", type=int, default=0,
-                   help="skip builds smaller than N pieces (e.g. 20 to hide 1-piece promo sets)")
-    b.add_argument("--sort", choices=SORTS, default="missing",
-                   help="missing = fewest missing first, easiest first (default); "
-                        "matched = also maximise used found parts; coverage; easy")
-    b.add_argument("--include-minifigs", action="store_true",
-                   help="also suggest sets that require minifigures (off by default)")
-    b.add_argument("--show-missing", type=int, default=2, metavar="N",
-                   help="after each group print missing-parts list for first N builds (0 = off)")
+    add_build_options(b)
     b.add_argument("--json", action="store_true", help="machine-readable output")
     b.set_defaults(func=cmd_builds)
+
+    sc = sub.add_parser("scan", help="photo of a pile → detected parts → inventory → builds")
+    sc.add_argument("photo", help="photo file (jpg/png, original quality is better)")
+    sc.add_argument("--model", help="YOLO ONNX detector (default: $BRICKHEAP_MODEL or "
+                                    "$BRICKHEAP_HOME/models/brick-det.onnx)")
+    sc.add_argument("--conf", type=float, default=0.25, help="detector confidence threshold (default 0.25)")
+    sc.add_argument("--iou", type=float, default=0.45, help="detector NMS IoU threshold (default 0.45)")
+    sc.add_argument("--workers", type=int, default=4, help="parallel identification requests (default 4)")
+    sc.add_argument("--min-id-score", type=float, default=0.30, dest="min_id_score",
+                    help="min Brickognize confidence to accept a part (default 0.30)")
+    sc.add_argument("--no-identify", action="store_true",
+                    help="detect only (no API calls): shows boxes, inventory will be empty")
+    sc.add_argument("--no-color", action="store_true",
+                    help="ignore colours: shape-only matching (a red 2x4 counts as any 2x4)")
+    sc.add_argument("--no-builds", action="store_true", help="stop after the inventory (no build suggestions)")
+    sc.add_argument("--out", metavar="FILE", help="write the full scan report JSON")
+    sc.add_argument("--show-items", type=int, default=40, dest="show_items",
+                    help="how many detected items to print (default 40)")
+    add_build_options(sc)
+    sc.add_argument("--json", action="store_true", help="machine-readable output (scan + builds)")
+    sc.set_defaults(func=cmd_scan)
 
     inv = sub.add_parser("inventory", help="inventory helpers")
     isub = inv.add_subparsers(dest="inventory_command", required=True)

@@ -19,6 +19,9 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+scan = ["numpy>=1.24", "pillow>=10", "onnxruntime>=1.16"]
+
 [project.urls]
 Homepage = "https://github.com/ifarkhshatov/brickheap"
 

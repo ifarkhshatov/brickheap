@@ -7,16 +7,17 @@ point it at a photo of loose bricks, get a collection, and see which builds you 
 make right now — or with 1, 2, 3, 4… parts missing, easiest builds first.
 
 ```
-Status  stage 1 of the MVP (this repo, working):
+Status  stage 1 — catalog + matcher + CLI (working):
         ✓ catalog  — Rebrickable CSV dumps → local SQLite, 21k buildable sets
         ✓ matcher  — inventory → ranked builds with exact missing-parts list
         ✓ CLI      — bricks in a JSON/CSV inventory → suggestions
 
-        stage 2 (next):
-        · scan photo.jpg → detect pieces → identify → inventory (auto)
+        stage 2 — scan a photo (code is here, needs a detector model file):
+        · scan photo.jpg → detect pieces → identify → inventory → builds
 ```
 
-No dependencies — Python 3.9+ standard library only.
+No dependencies for stage 1 — Python 3.9+ standard library only.
+Stage 2 (`scan`) needs the optional extras: `pip install 'brickheap[scan]'`.
 
 ## Quick start
 
@@ -109,6 +110,47 @@ python3 -m brickheap inventory from-set 31058-1 -o inv.json   # inventory JSON f
 python3 -m brickheap builds -i inv.json --sort matched --max-missing 4
 ```
 
+## Scan a photo
+
+```bash
+pip install 'brickheap[scan]'          # numpy + pillow + onnxruntime (only for scan)
+# put a single-class YOLO ONNX detector ("brick") at the default path:
+#   ~/.cache/brickheap/models/brick-det.onnx   (or pass --model PATH / set BRICKHEAP_MODEL)
+
+python3 -m brickheap scan pile.jpg
+python3 -m brickheap scan pile.jpg --no-color        # ignore colours: shape-only matching
+python3 -m brickheap scan pile.jpg --out scan.json   # keep every item: box, score, candidates, colour
+```
+
+What happens:
+
+1. **Detect** — a single-class YOLO11n detector (ONNX Runtime, CPU) finds every
+   brick on the photo and returns boxes.
+2. **Identify** — each box becomes a square crop; the crop goes to the
+   [Brickognize](https://brickognize.com) API (optional: `--no-identify` skips
+   it). One request per crop, 4 workers by default, automatic retry on HTTP 429.
+   BrickLink ids from Brickognize are mapped to Rebrickable part numbers through
+   `part_mappings`.
+3. **Colour** — median RGB of the crop's centre → nearest Rebrickable colour in
+   CIE Lab (the ΔE is printed; `--no-color` skips this).
+4. Anything uncertain (low identification score, no catalogue mapping, no colour)
+   lands in `needs review` and is not counted in the inventory.
+5. **Builds** — the same matcher as `builds`, with the scan's inventory.
+   `--no-color` runs the matcher in shape-only mode (a red 2×4 counts as any 2×4).
+
+The full report (`--out scan.json` / `--json`) contains every detection: box
+coordinates, detector score, BrickLink id, candidates, Rebrickable part, colour
+with its ΔE — and an `inventory` array that `brickheap builds -i scan.json`
+accepts directly, so you can edit the inventory by hand and re-run.
+
+Photo tips: bricks spread in a single layer, plain matte background that is not
+white (white bricks/plates disappear on white), even light from above, camera
+50–100 cm above, send the original file — messengers compress small parts away.
+
+> Brickognize is free and keyless, but its terms are personal, non-commercial
+> use — it is an optional connector, not a dependency of the MIT code.
+> See [THIRD_PARTY.md](THIRD_PARTY.md).
+
 ## How the matcher works
 
 For a build with demand `D` — a multiset of `(part, colour) → qty` — and your
@@ -170,23 +212,30 @@ repository's code; external data (e.g. Rebrickable) keeps its own terms.
 
 ## Limitations (now)
 
-* Photo scanning is not implemented yet (stage 2): for now you supply the inventory
-  as JSON/CSV. `inventory from-set` makes it easy to test the matcher.
-* Colour matching is exact: a red 2×4 does not satisfy a blue 2×4. Use
-  `flex_missing` (in `--json`) to see whether a build is only missing colours.
+* `scan` needs a detector model file (single-class YOLO ONNX, "brick"): the repo
+  ships no weights — bring your own or train one on
+  [Spiled_LEGO_Bricks](https://www.kaggle.com/datasets/migueldilalla/spiled-lego-bricks)
+  (Apache-2.0, 1803 real pile photos, YOLO labels; a YOLO11n trained on it is
+  what this project uses).
+* Part identification in `scan` uses the Brickognize API; without it
+  (`--no-identify`) you only get boxes. No local classifier yet.
+* Colour is a Lab nearest-neighbour guess from the crop's centre — good for
+  basic colours on clean photos, unreliable for light greys/transparent parts.
+  Use `--no-color` (shape-only matching) when in doubt.
+* Colour matching in the matcher is exact: a red 2×4 does not satisfy a blue
+  2×4. Use `flex_missing` (in `--json`) to see whether a build is only missing
+  colours.
 * Official sets only (Rebrickable catalog), no MOC/alternate builds yet.
 * Minifigures and decorated (printed/patterned) parts are not modelled.
 
 ## Roadmap
 
-1. **Stage 2 — `brickheap scan photo.jpg`**: detect pieces on a photo (YOLO11-seg
-   ONNX), crop each piece, identify it (Brickognize API first — free, keyless,
-   ~15 requests/s; own classifier later), estimate colour, review & confirm,
-   then run the same matcher. Writes the same inventory format.
-2. Highlight each needed part on the original photo; step-by-step instructions for
-   builds that have an LDraw model (LDraw OMR).
-3. Own part classifier (pvrancx/legobricks + real photos) and a colour-tolerant
-   matcher mode.
+1. **Stage 2 — done (v1)**: `brickheap scan photo.jpg` — YOLO11n detector →
+   crops → Brickognize → colours → inventory → builds. Next: highlight the
+   needed parts on the original photo, a review/edit step in the scan output.
+2. Step-by-step instructions for builds that have an LDraw model (LDraw OMR).
+3. Own part classifier (pvrancx/legobricks + real photos) instead of the API,
+   and a colour-tolerant matcher mode.
 
 ## License
 
