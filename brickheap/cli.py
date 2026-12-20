@@ -105,6 +105,15 @@ def cmd_catalog_update(args) -> int:
     catalog.download(raw, force=args.force)
     print(f"Building catalog → {db}")
     stats = catalog.build_db(raw, db)
+    # if the LDraw library is present, (re)build the deterministic part dims too
+    ldraw_root = default_home() / "ldraw" / "ldraw"
+    if ldraw_root.exists():
+        from . import ldraw as ldraw_mod
+        conn = sqlite3.connect(db)
+        try:
+            ldraw_mod.build_dims_table(conn, ldraw_root, log=print)
+        finally:
+            conn.close()
     print(f"OK: {stats['builds']} builds, {stats['build_parts']} part rows, {stats['parts']} parts")
     return 0
 
@@ -316,6 +325,32 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def cmd_dims(args) -> int:
+    """Build the part_dims table from the LDraw parts library."""
+    import urllib.request
+    import zipfile
+
+    from . import ldraw as ldraw_mod
+
+    home = default_home()
+    root = Path(args.ldraw) if args.ldraw else home / "ldraw" / "ldraw"
+    if args.fetch or not root.exists():
+        zip_path = home / "ldraw" / "complete.zip"
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
+        if args.fetch or not zip_path.exists():
+            print("downloading LDraw complete.zip (~137 MB) ...")
+            urllib.request.urlretrieve("https://library.ldraw.org/library/updates/complete.zip", zip_path)
+        print("extracting ...")
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(zip_path.parent)
+        if not root.exists() and (zip_path.parent / "ldraw").exists():
+            root = zip_path.parent / "ldraw"
+    conn = open_db(db_path(args))
+    stats = ldraw_mod.build_dims_table(conn, root, log=print)
+    print(f"OK: part_dims = {stats['ok']} parts")
+    return 0
+
+
 def cmd_draw(args) -> int:
     scan = json.loads(Path(args.scan).read_text(encoding="utf-8"))
     from .viz import draw_scan
@@ -417,6 +452,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("demo", help="self-check: a set's inventory must find the set itself")
     d.set_defaults(func=cmd_demo)
+
+    dm = sub.add_parser("dims", help="build part_dims (LDraw bounding boxes → exact stud proportions)")
+    dm.add_argument("--ldraw", help="LDraw library dir (contains parts/ and p/); "
+                                    "default: $BRICKHEAP_HOME/ldraw/ldraw")
+    dm.add_argument("--fetch", action="store_true",
+                    help="download + extract LDraw complete.zip (~137 MB) first")
+    dm.set_defaults(func=cmd_dims)
 
     dr = sub.add_parser("draw", help="draw a scan report on the photo (silhouettes + ids)")
     dr.add_argument("scan", help="scan report JSON (brickheap scan --out scan.json)")

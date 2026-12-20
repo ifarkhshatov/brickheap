@@ -154,6 +154,19 @@ python3 -m brickheap draw scan.json pile.jpg -o overlay.jpg
 draws the silhouettes on the photo (green = identified, orange = needs review)
 with item numbers.
 
+**Deterministic shapes (LDraw dimensions).** LEGO units are fixed — stud pitch
+8 mm, a plate 3.2 mm, a brick 9.6 mm — and LDraw models every part at that
+scale. `brickheap dims --fetch` (or `--ldraw DIR`) downloads the LDraw parts
+library (~137 MB) and builds `part_dims` (12 918 parts: length × width in
+studs, height in plates, aspect). In `scan` every silhouette is measured with a
+rotation-invariant minimum-area rectangle (`obs_aspect`), and the Brickognize
+candidates are checked against the LDraw proportions: a candidate that
+contradicts the measured aspect (by more than 1.6×) is skipped and the next
+candidate wins; if none fits, the item goes to `review` with
+`shape mismatch: silhouette aspect 5.8 vs 'Plate 2 x 2' (expected aspect 1.00)`.
+Parts whose LDraw bounding box is not a rectangular footprint (glass panes,
+hoses, organic shapes) are not used for the check (`reliable=false`).
+
 What happens:
 
 1. **Detect** — a single-class YOLO11n detector (ONNX Runtime, CPU) finds every

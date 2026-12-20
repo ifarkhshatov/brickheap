@@ -50,6 +50,8 @@ class ScanItem:
     color_confidence: str | None = None
     area: float | None = None                # piece mask area, px²
     polygon: list[list[float]] | None = None  # silhouette polygon [[x, y], ...]
+    obs_aspect: float | None = None          # silhouette aspect (long/short side, minAreaRect)
+    expected_aspect: float | None = None     # aspect of the accepted part from LDraw dims
     reason: str | None = None       # why status == "review"
 
     def as_dict(self) -> dict:
@@ -59,6 +61,10 @@ class ScanItem:
             d["id_score"] = round(self.id_score, 3)
         if self.color_delta is not None:
             d["color_delta"] = round(self.color_delta, 1)
+        if self.obs_aspect is not None:
+            d["obs_aspect"] = round(self.obs_aspect, 2)
+        if self.expected_aspect is not None:
+            d["expected_aspect"] = round(self.expected_aspect, 2)
         if self.polygon is not None:
             d["polygon"] = [[round(x, 1), round(y, 1)] for x, y in self.polygon]
         return d
@@ -249,6 +255,9 @@ def scan_photo(
         if log:
             log(f"identifying {len(crops)} crops with Brickognize ({workers} workers) ...")
         responses = client.identify_many(crops)
+        from . import shape as shape_mod
+        dims = shape_mod.load_aspects(conn)
+        shape_rejected = 0
         for it, resp in zip(items, responses):
             if isinstance(resp, Exception):
                 it.reason = f"identifier error: {resp}"
@@ -258,22 +267,46 @@ def scan_photo(
             if not cands:
                 it.reason = "no candidates"
                 continue
-            best = cands[0]
-            it.bl_id = str(best["id"])
-            it.id_score = float(best["score"])
-            # BrickLink id → Rebrickable part number
-            rb = bl_to_rebrickable(conn, it.bl_id)
-            if rb:
-                it.part_num = rb[0]
-                it.name = best.get("name")
-            else:
-                it.name = best.get("name")
-                it.reason = f"BrickLink id {it.bl_id} has no Rebrickable mapping"
+            # observed silhouette aspect (rotation-invariant) vs the deterministic
+            # LDraw proportions of each candidate: pick the first one that fits
+            obs = shape_mod.polygon_aspect(it.polygon, it.box) if it.polygon else shape_mod.box_aspect(it.box)
+            it.obs_aspect = obs
+            chosen = None
+            for c in cands:
+                rb = bl_to_rebrickable(conn, str(c["id"]))
+                if not rb:
+                    continue
+                exp = dims.get(rb[0])
+                if (exp is None or not exp.get("reliable", True) or obs is None
+                        or shape_mod.compatible(obs, exp["aspect"])):
+                    chosen = (c, rb[0], exp)
+                    break
+            if chosen is None:
+                top = cands[0]
+                it.bl_id = str(top["id"])
+                it.id_score = float(top["score"])
+                it.name = top.get("name")
+                rb_top = bl_to_rebrickable(conn, str(top["id"]))
+                exp_top = dims.get(rb_top[0]) if rb_top else None
+                extra = f" (expected aspect {exp_top['aspect']:.2f})" if exp_top else ""
+                it.reason = f"shape mismatch: silhouette aspect {obs:.2f} vs '{top.get('name')}'{extra}"
+                shape_rejected += 1
                 continue
+            c, part_num, exp = chosen
+            if c is not cands[0]:
+                shape_rejected += 1
+            it.bl_id = str(c["id"])
+            it.id_score = float(c["score"])
+            it.part_num = part_num
+            it.name = c.get("name")
+            if exp is not None:
+                it.expected_aspect = exp["aspect"]
             if it.id_score < min_id_score:
                 it.reason = f"low identification score ({it.id_score:.2f})"
                 continue
             it.status = "ok"
+        if log and shape_rejected:
+            log(f"shape prior: {shape_rejected} candidate(s) rejected / re-ranked")
     else:
         for it in items:
             it.reason = "no identifier configured"

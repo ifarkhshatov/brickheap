@@ -459,5 +459,69 @@ class ScanComponentsTests(Base):
             self.assertAlmostEqual(got, want, delta=2)
 
 
+class ShapePriorTests(unittest.TestCase):
+    """LDraw bounding boxes → deterministic stud proportions; shape compatibility."""
+
+    def test_ldraw_parser_dims(self):
+        from brickheap.ldraw import LDrawLibrary
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "parts").mkdir()
+            (root / "p").mkdir()
+            (root / "p" / "stud.dat").write_text(
+                "0 stud\n" + "".join(f"3 16 0 0 0 {x} {y} {z}\n" for x, y, z in [
+                    (10, 4, 10), (-10, 4, 10), (0, 0, 0)]))
+            (root / "parts" / "3001.dat").write_text(
+                "0 Brick 2 x 4\n"
+                # 40 × 24 × 80 LDU box via two quads + a sub-file (stud)
+                "4 16 -20 0 -40 20 0 -40 20 0 40 -20 0 40\n"
+                "4 16 -20 -24 -40 20 -24 -40 20 -24 40 -20 -24 40\n"
+                "1 16 0 -24 0 1 0 0 0 1 0 0 0 1 stud.dat\n")
+            lib = LDrawLibrary(root)
+            d = lib.dims("3001.dat")
+            self.assertIsNotNone(d)
+            self.assertAlmostEqual(d["length_studs"], 4.0, places=1)
+            self.assertAlmostEqual(d["width_studs"], 2.0, places=1)
+            self.assertAlmostEqual(d["height_plates"], 3.0, places=1)  # 24 LDU in this fixture
+            self.assertAlmostEqual(d["aspect"], 2.0, places=2)
+
+    def test_compatible(self):
+        from brickheap.shape import compatible
+        self.assertTrue(compatible(2.0, 2.0))
+        self.assertTrue(compatible(1.3, 1.0))
+        self.assertFalse(compatible(5.0, 1.0))
+        self.assertFalse(compatible(2.0, 1.0))
+        self.assertTrue(compatible(1.0, 1.0))
+
+    def test_load_aspects_reliability(self):
+        import sqlite3 as _sq
+        from brickheap.shape import load_aspects
+        conn = _sq.connect(":memory:")
+        conn.executescript(
+            "CREATE TABLE part_dims(part_num TEXT, ldraw_id TEXT, length_studs REAL,"
+            " width_studs REAL, height_plates REAL, aspect REAL);"
+            "INSERT INTO part_dims VALUES ('3001','3001',4.0,2.0,3.5,2.0);"
+            "INSERT INTO part_dims VALUES ('11477','11477',4.37,1.0,7.91,4.37);"
+            "INSERT INTO part_dims VALUES ('60602','60602',9.0,1.0,3.0,9.0);")
+        d = load_aspects(conn)
+        self.assertTrue(d["3001"]["reliable"])
+        self.assertFalse(d["11477"]["reliable"])   # non-half-integer footprint
+        self.assertTrue(d["60602"]["reliable"])
+
+    def test_polygon_aspect(self):
+        try:
+            import cv2  # noqa: F401
+        except ImportError:
+            self.skipTest("cv2 not installed")
+        from brickheap.shape import polygon_aspect
+        # rotated 30° rectangle 80 × 40 → aspect 2.0 regardless of rotation
+        import math
+        pts = []
+        for x, y in [(-40, -20), (40, -20), (40, 20), (-40, 20)]:
+            c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+            pts.append([100 + x * c - y * s, 100 + x * s + y * c])
+        self.assertAlmostEqual(polygon_aspect(pts), 2.0, delta=0.05)
+
+
 if __name__ == "__main__":
     unittest.main()

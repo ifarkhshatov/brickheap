@@ -19,6 +19,7 @@ no `LICENSE` file — even when its README claims MIT — it is **not** used.
 | [Brickognize API](https://api.brickognize.com/docs) | Optional part identifier inside `brickheap scan`: crop → top-k part candidates. Skipped with `--no-identify`, never called by the matcher. | Free, keyless. ToS: materials "for personal, non-commercial transitory viewing only"; uploaded content is licensed to the service (incl. training ML models). | ⚠️ Personal use only. Not a dependency of the MIT code; for a commercial build — written permission or our own classifier. Documented in the scan help and README. |
 | [Spiled_LEGO_Bricks](https://www.kaggle.com/datasets/migueldilalla/spiled-lego-bricks) | Our detector weights are trained on it (1803 real pile photos, YOLO labels, single class "brick"). Dataset is not bundled — downloaded from Kaggle. | Apache-2.0 | ✅ attribution (this file). The weights trained on it are our own artefact. |
 | [Brickssifier_Studwise](https://github.com/MiguelDiLalla/Brickssifier_Studwise) brick detector weights | Stopgap single-class brick detector (`bricks_model_*.pt`) used for the first test scans while our own YOLO11n is training. Not bundled, not a dependency. | Apache-2.0, © Miguel Di Lalla (`LICENSE` in the upstream repo) | ✅ attribution here; optional, user downloads it manually |
+| [LDraw Parts Library](https://www.ldraw.org/) (`complete.zip`, ~137 MB) | `brickheap dims`: parses the part `.dat` geometry → exact bounding box → `part_dims` (stud footprint, plate height, aspect) used as the shape prior in `scan` | LDraw licence — CC BY 4.0 per part file headers, attribution required | ✅ downloaded at runtime, not bundled |
 
 No third-party code has been copied into this repository. No pip dependencies for
 the catalog/matcher core.
@@ -28,7 +29,7 @@ the catalog/matcher core.
 | Component | Planned use | Licence / terms | Verdict |
 |---|---|---|---|
 | [pvrancx/legobricks](https://huggingface.co/datasets/pvrancx/legobricks) | Training data for our own part classifier (1000 parts × 400 renders) | Apache-2.0 | ✅ attribution + licence notice if we redistribute the dataset or a model trained on it; not bundled in git |
-| [LDraw Parts Library](https://www.ldraw.org/) + [LDraw OMR](https://omr.ldraw.org/) | 3D part geometry and official-set models for instruction rendering | CC BY 2.0 (LDraw) | ✅ attribution; not bundled in git |
+| [LDraw OMR](https://omr.ldraw.org/) | Official-set 3D models for instruction rendering (planned) | LDraw licence (CC BY, per file headers) | ✅ attribution; not bundled in git |
 | [codepawl/ldraw-bricks-glb](https://huggingface.co/datasets/codepawl/ldraw-bricks-glb) | Optional GLB conversion of LDraw parts for browser rendering | CC BY 4.0 | ✅ attribution; not bundled in git |
 | [brickfolio](https://github.com/drwjkirkpatrick-web/brickfolio), [brickscope](https://github.com/NazarLysyi/brickscope) | Reference for ideas; if any code is copied — MIT notice + copyright line in the file/commit | MIT | ✅ only with the MIT copyright notice preserved |
 | [Tramacsoft Brickognize dataset](https://www.tramacsoft.com/wp-content/uploads/2022/12/brickognize_dataset.zip) | Optional benchmark for detection | Terms not stated on the page | ❓ check before use; benchmark-only unless licence is explicit |
