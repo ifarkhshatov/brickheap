@@ -126,14 +126,22 @@ class SamSegmenter:
         sam.to("cpu")
         self.predictor = SamPredictor(sam)
 
-    def masks_for_boxes(self, rgb, boxes) -> list:
-        """RGB uint8 H×W×3 + list of (x1,y1,x2,y2) → list of bool masks (H×W)."""
+    def set_image(self, rgb) -> None:
+        """Compute the embedding of one RGB uint8 H×W×3 image (cache it for prompts)."""
+        self.predictor.set_image(rgb)
+
+    def predict(self, boxes) -> list:
+        """Box prompts on the image set by ``set_image`` → list of bool masks (H×W)."""
         import numpy as np
 
-        self.predictor.set_image(rgb)
         out = []
         for box in boxes:
             bx = np.array([box[0], box[1], box[2], box[3]], dtype=np.float32)
             masks, _scores, _ = self.predictor.predict(box=bx, multimask_output=False)
             out.append(np.asarray(masks[0], dtype=bool))
         return out
+
+    def masks_for_boxes(self, rgb, boxes) -> list:
+        """RGB uint8 H×W×3 + list of (x1,y1,x2,y2) → list of bool masks (H×W)."""
+        self.set_image(rgb)
+        return self.predict(boxes)

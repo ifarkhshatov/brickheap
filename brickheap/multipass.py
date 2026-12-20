@@ -187,13 +187,41 @@ def paint_boxes(arr: np.ndarray, boxes, pad: int = 8) -> int:
     return painted
 
 
+def paint_masks(arr: np.ndarray, masks, pad: int = 8) -> int:
+    """Fill piece masks (not their boxes) with the ring colour around each mask.
+
+    With a SAM segmenter the paint-out can erase exactly the piece silhouette,
+    so a neighbour that shared the same box stays visible for the next round.
+    """
+    painted = 0
+    fallback = np.median(arr.reshape(-1, arr.shape[2]), axis=0) if arr.size else np.zeros(3)
+    for m in masks:
+        m = np.asarray(m, dtype=bool)
+        if m.shape[:2] != arr.shape[:2] or not m.any():
+            continue
+        ys, xs = np.where(m)
+        box = (float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1))
+        col = _ring_colour(arr, box, pad=pad)
+        if col is None:
+            col = fallback
+        mm = m
+        try:
+            import cv2
+            mm = cv2.dilate(m.astype(np.uint8), np.ones((5, 5), np.uint8), iterations=1).astype(bool)
+        except Exception:  # noqa: BLE001 — cv2 missing: paint the raw mask
+            pass
+        arr[mm] = np.asarray(col, dtype=np.uint8)
+        painted += 1
+    return painted
+
+
 # --------------------------------------------------------------------------
 # the multi-pass loop
 # --------------------------------------------------------------------------
 
 def detect_multipass(detector, image: Image.Image, *, angles=(0, 90, 180, 270), tiles: int = 1,
-                     overlap: float = 0.2, max_rounds: int = 6, paint: bool = True,
-                     log=None) -> list[Detection]:
+                     overlap: float = 0.2, max_rounds: int = 6, paint: str = "box",
+                     segmenter=None, log=None) -> list[Detection]:
     """Run ``detector.detect`` over rotations × tiles × paint-out rounds; merge."""
     W, H = image.size
     image = image.convert("RGB")
@@ -219,9 +247,20 @@ def detect_multipass(detector, image: Image.Image, *, angles=(0, 90, 180, 270), 
                     ))
                 if not paint:
                     break
-                paint_boxes(arr, [d.box for d in dets])
+                painted_masks = False
+                if paint == "mask" and segmenter is not None:
+                    try:
+                        segmenter.set_image(arr)
+                        mks = segmenter.predict([d.box for d in dets])
+                        paint_masks(arr, mks)
+                        painted_masks = True
+                    except Exception:  # noqa: BLE001 — fall back to box paint
+                        painted_masks = False
+                if not painted_masks:
+                    paint_boxes(arr, [d.box for d in dets])
                 if log:
-                    log(f"  angle {k}° tile {tx0},{ty0}: round {r + 1} → {len(dets)} dets (painted)")
+                    what = "masks painted" if painted_masks else "boxes painted"
+                    log(f"  angle {k}° tile {tx0},{ty0}: round {r + 1} → {len(dets)} dets ({what})")
     merged = merge_detections(all_dets)
     if log:
         log(f"  multipass: {len(all_dets)} raw boxes from {total_rounds} detector calls → "

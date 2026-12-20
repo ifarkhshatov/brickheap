@@ -157,6 +157,7 @@ def scan_photo(
     rounds: int = 6,
     masks: bool = True,
     sam_checkpoint: str | None = None,
+    mask_paint: bool = False,
     log=None,
 ) -> ScanResult:
     """Detect every brick on the photo, identify and colour it.
@@ -173,11 +174,22 @@ def scan_photo(
     image = detector.load_image(image_path) if hasattr(detector, "load_image") else None
     if image is None:
         raise ValueError("detector has no load_image()")
+    seg = None
+    if sam_checkpoint and (masks or mask_paint):
+        try:
+            from .masks import SamSegmenter
+            seg = SamSegmenter(sam_checkpoint)
+        except Exception as exc:  # noqa: BLE001 — SAM is optional
+            seg = None
+            if log:
+                log(f"SAM unavailable ({exc})")
     if multipass:
         from .multipass import detect_multipass
         detections = detect_multipass(
             detector, image, angles=angles, tiles=tiles, overlap=overlap,
-            max_rounds=rounds, log=log,
+            max_rounds=rounds,
+            paint="mask" if (seg is not None and mask_paint) else "box",
+            segmenter=seg, log=log,
         )
     else:
         detections = detector.detect(image)
@@ -197,16 +209,23 @@ def scan_photo(
             from . import masks as masks_mod
             rgb = np.asarray(image.convert("RGB"))
             sam_masks = None
-            if sam_checkpoint:
+            sam_seg = seg
+            if sam_checkpoint and sam_seg is None:
                 try:
-                    seg = masks_mod.SamSegmenter(sam_checkpoint)
-                    sam_masks = seg.masks_for_boxes(rgb, [it.box for it in items])
+                    sam_seg = masks_mod.SamSegmenter(sam_checkpoint)
+                except Exception as exc:  # noqa: BLE001 — fall back to GrabCut
+                    sam_seg = None
+                    if log:
+                        log(f"SAM unavailable ({exc}); using GrabCut masks")
+            if sam_seg is not None:
+                try:
+                    sam_masks = sam_seg.masks_for_boxes(rgb, [it.box for it in items])
                     if log:
                         log(f"SAM masks: {len(sam_masks)} boxes")
                 except Exception as exc:  # noqa: BLE001 — fall back to GrabCut
                     sam_masks = None
                     if log:
-                        log(f"SAM unavailable ({exc}); using GrabCut masks")
+                        log(f"SAM masks failed ({exc}); using GrabCut masks")
             for i, it in enumerate(items):
                 if sam_masks is not None and i < len(sam_masks):
                     m = sam_masks[i]

@@ -254,7 +254,7 @@ def cmd_scan(args) -> int:
         conn, args.photo, detector, client=client, min_id_score=args.min_id_score,
         colors=not args.no_color, workers=args.workers,
         multipass=args.multi, tiles=args.tiles, rounds=args.rounds,
-        masks=not args.no_masks, sam_checkpoint=args.sam, log=print,
+        masks=not args.no_masks, sam_checkpoint=args.sam, mask_paint=args.mask_paint, log=print,
     )
 
     if args.out:
@@ -392,6 +392,9 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--sam", metavar="CHECKPOINT",
                     help="MobileSAM checkpoint (.pt, ~39 MB) → silhouette masks via SAM box prompts "
                          "instead of GrabCut (needs the optional mobile_sam package; Apache-2.0)")
+    sc.add_argument("--mask-paint", action="store_true", dest="mask_paint",
+                    help="with --multi + --sam: paint out each detected piece's SAM mask instead of "
+                         "its whole box, so neighbours that shared a box stay visible")
     sc.add_argument("--no-builds", action="store_true", help="stop after the inventory (no build suggestions)")
     sc.add_argument("--out", metavar="FILE", help="write the full scan report JSON")
     sc.add_argument("--show-items", type=int, default=40, dest="show_items",
