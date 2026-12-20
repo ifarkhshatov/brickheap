@@ -1,0 +1,55 @@
+# Third-party components, data and licences
+
+This project is released under the [MIT licence](LICENSE). Nothing from the list
+below is bundled in this repository: every external thing is either downloaded by
+the user at runtime or is an optional connector that the user enables.
+
+Rule of thumb for this repo: **if we didn't write it, it must be MIT-compatible
+(or CC-BY / public domain for data) and it must be listed here.** If a project has
+no `LICENSE` file — even when its README claims MIT — it is **not** used.
+
+## Used now
+
+| Component | How it is used | Licence / terms | MIT-compatible? |
+|---|---|---|---|
+| [Rebrickable CSV dumps](https://rebrickable.com/downloads/) | Downloaded at runtime by `brickheap catalog update` into the user's cache; not in git. Catalog data: sets, parts, colours, inventories. | Free for personal and commercial use **provided Rebrickable is acknowledged as the data source**; the data belongs to Rebrickable. | ✅ with attribution (in README and here). Code and data stay separate: the MIT licence covers our code, not Rebrickable's data. |
+| Python standard library | Everything: CLI, SQLite, HTTP, gzip, csv, json, unittest | PSF licence | ✅ |
+
+No third-party code has been copied into this repository. No pip dependencies.
+
+## Planned / optional (stage 2+, training, instructions)
+
+| Component | Planned use | Licence / terms | Verdict |
+|---|---|---|---|
+| [Brickognize API](https://api.brickognize.com/docs) | Optional part identifier: crop → top-k part candidates (stage 2 connector). Not shipped, not required. | Free, keyless. ToS: materials "for personal, non-commercial transitory viewing only"; uploaded content is licensed to the service (incl. training ML models). | ⚠️ Personal use only. Not a dependency of the MIT code; for a commercial build — written permission or our own model. Documented in the connector help. |
+| [pvrancx/legobricks](https://huggingface.co/datasets/pvrancx/legobricks) | Training data for our own part classifier (1000 parts × 400 renders) | Apache-2.0 | ✅ attribution + licence notice if we redistribute the dataset or a model trained on it; not bundled in git |
+| [LDraw Parts Library](https://www.ldraw.org/) + [LDraw OMR](https://omr.ldraw.org/) | 3D part geometry and official-set models for instruction rendering | CC BY 2.0 (LDraw) | ✅ attribution; not bundled in git |
+| [codepawl/ldraw-bricks-glb](https://huggingface.co/datasets/codepawl/ldraw-bricks-glb) | Optional GLB conversion of LDraw parts for browser rendering | CC BY 4.0 | ✅ attribution; not bundled in git |
+| [Spiled_LEGO_Bricks](https://www.kaggle.com/datasets/migueldilalla/spiled-lego-bricks) | Detector training: 1803 real pile photos, YOLO labels | Apache-2.0 | ✅ attribution; not bundled in git |
+| [brickfolio](https://github.com/drwjkirkpatrick-web/brickfolio), [brickscope](https://github.com/NazarLysyi/brickscope) | Reference for ideas; if any code is copied — MIT notice + copyright line in the file/commit | MIT | ✅ only with the MIT copyright notice preserved |
+| [Tramacsoft Brickognize dataset](https://www.tramacsoft.com/wp-content/uploads/2022/12/brickognize_dataset.zip) | Optional benchmark for detection | Terms not stated on the page | ❓ check before use; benchmark-only unless licence is explicit |
+
+## Not used — licence / terms don't allow it
+
+| Thing | Why not |
+|---|---|
+| [brickator3000](https://github.com/nicoptere/brickator3000) code and ONNX weights | README says MIT, but there is **no LICENSE file** → all rights reserved. Reference/reading only; no code, no weights in this repo. |
+| [oomlout LEGO brick identification datasets](https://huggingface.co/datasets/oomlout/lego-brick-identification-96mm-synthetic-crops-by-oomp) | No redistribution licence assigned ("private review edition"). |
+| [oomlout DINOv3 model](https://huggingface.co/oomlout/lego-brick-identification-dinov3-by-oomp) | `dinov3-license` (custom, restricts use). |
+| GPL / AGPL / LGPL / non-commercial / source-available code | Copyleft or non-commercial terms are incompatible with shipping an MIT project. |
+| Anything with no licence file (even if README says MIT) | No licence = no permission. |
+
+## Checklist for every PR that adds an external thing
+
+1. Find the actual licence file in the upstream repo/HF dataset page (not the README's claim).
+2. Code: MIT / BSD-2 / BSD-3 / ISC / Apache-2.0 (keep its NOTICE) / CC0 → allowed.
+   Data/weights: CC0 / CC-BY (attribution) → allowed; CC-BY-SA, NC, ND, "research only",
+   "no redistribution", unspecified → not allowed in this repo.
+3. Nothing large is committed to git: data, models, dumps, SQLite files are downloaded
+   at runtime (see `.gitignore`).
+4. Add or update a row in this file in the same PR: component, use, licence, verdict.
+5. Attribution must also be visible in README (currently: Rebrickable — yes).
+
+_LEGO® is a trademark of the LEGO Group, which does not sponsor, authorize or
+endorse this project. ReBrickable, BrickLink, BrickOwl, LDraw, Brickognize and
+other names are the property of their respective owners._

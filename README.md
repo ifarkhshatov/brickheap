@@ -159,6 +159,15 @@ Filters: `missing ≤ --max-missing`, `coverage ≥ --min-coverage`,
 * **LEGO®** is a trademark of the LEGO Group, which does not sponsor, authorize or
   endorse this project.
 
+### Licence hygiene
+
+We only take in what is compatible with MIT: MIT/BSD/ISC/Apache-2.0 code (with its
+notice kept), CC0/CC-BY data with attribution, and never anything without a real
+licence file or with non-commercial/copyleft terms. Every external component, its
+licence and its verdict are listed in [THIRD_PARTY.md](THIRD_PARTY.md) — that file
+is updated in the same PR that adds the component. The MIT licence covers this
+repository's code; external data (e.g. Rebrickable) keeps its own terms.
+
 ## Limitations (now)
 
 * Photo scanning is not implemented yet (stage 2): for now you supply the inventory
