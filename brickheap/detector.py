@@ -27,6 +27,7 @@ class Detection:
     box: tuple[float, float, float, float]  # x1, y1, x2, y2 in original image pixels
     score: float
     cls: int = 0
+    votes: int = 1  # how many detection passes agreed on this box (multipass merge)
 
 
 def letterbox(img: Image.Image, size: int = 640, color: int = 114):

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 
 from brickheap import catalog
 from brickheap.cli import main as cli_main
@@ -391,6 +392,71 @@ class ScanComponentsTests(Base):
         }))
         self.assertEqual(load_inventory_file(inv_file),
                          [{"part_num": "3001", "color_id": 4, "color": "Red", "qty": 2}])
+
+
+    def test_rotate_unrotate_roundtrip(self):
+        import numpy as np
+        from PIL import Image
+        from brickheap.multipass import rotate_image, unrotate_box
+        img = Image.new("RGB", (100, 60), (0, 0, 0))
+        for x in range(10, 30):
+            for y in range(20, 40):
+                img.putpixel((x, y), (255, 255, 255))
+        for k in (1, 2, 3):
+            rot = rotate_image(img, k)
+            arr = np.asarray(rot)[:, :, 0]
+            ys, xs = np.where(arr > 128)
+            bbox = (float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1))
+            back = unrotate_box(bbox, k, 100, 60)
+            for got, want in zip(back, (10, 20, 30, 40)):
+                self.assertAlmostEqual(got, want, delta=1.5)
+
+    def test_merge_detections_votes(self):
+        from brickheap.detector import Detection
+        from brickheap.multipass import merge_detections
+        dets = [Detection(box=(10, 10, 50, 40), score=0.9),
+                Detection(box=(11, 11, 51, 41), score=0.7),   # same piece, another pass
+                Detection(box=(200, 200, 260, 230), score=0.8)]
+        merged = merge_detections(dets)
+        self.assertEqual(len(merged), 2)
+        big = next(d for d in merged if d.box[0] < 100)
+        self.assertEqual(big.votes, 2)
+        self.assertAlmostEqual(big.score, 0.9)
+        for got, want in zip(big.box, (10.4, 10.4, 50.4, 40.4)):
+            self.assertAlmostEqual(got, want, delta=0.6)
+
+    def test_paint_boxes_fills_with_ring_colour(self):
+        import numpy as np
+        from brickheap.multipass import paint_boxes
+        arr = np.full((60, 60, 3), 200, dtype=np.uint8)
+        arr[20:40, 20:40] = 10  # dark piece on a light background
+        n = paint_boxes(arr, [(20, 20, 40, 40)])
+        self.assertEqual(n, 1)
+        self.assertGreater(int(arr[25:35, 25:35].mean()), 180)
+
+    def test_detect_multipass_fake_detector(self):
+        import numpy as np
+        from PIL import Image
+        from brickheap.multipass import detect_multipass
+
+        class Fake:
+            def detect(self, im):
+                arr = np.asarray(im.convert("L"))
+                ys, xs = np.where(arr < 60)
+                if len(xs) == 0:
+                    return []
+                return [SimpleNamespace(
+                    box=(float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1)),
+                    score=0.9, cls=0,
+                )]
+
+        img = Image.new("RGB", (200, 120), (220, 220, 220))
+        img.paste((10, 10, 10), (20, 30, 60, 50))  # one dark brick
+        dets = detect_multipass(Fake(), img, angles=(0, 90, 180, 270), tiles=1, max_rounds=3)
+        self.assertEqual(len(dets), 1)
+        self.assertEqual(dets[0].votes, 4)  # seen in all four rotations
+        for got, want in zip(dets[0].box, (20, 30, 60, 50)):
+            self.assertAlmostEqual(got, want, delta=2)
 
 
 if __name__ == "__main__":

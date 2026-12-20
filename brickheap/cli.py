@@ -252,7 +252,8 @@ def cmd_scan(args) -> int:
 
     result = scan_photo(
         conn, args.photo, detector, client=client, min_id_score=args.min_id_score,
-        colors=not args.no_color, workers=args.workers, log=print,
+        colors=not args.no_color, workers=args.workers,
+        multipass=args.multi, tiles=args.tiles, rounds=args.rounds, log=print,
     )
 
     if args.out:
@@ -277,7 +278,7 @@ def cmd_scan(args) -> int:
     print(f"Photo: {result.photo} ({result.width}×{result.height})")
     print(f"Detected {result.detected} pieces · identified {result.identified}")
     print()
-    print(f"  {'#':>3}  {'BOX (x1,y1→x2,y2)':<24} {'PART':<11} {'NAME':<32} {'ID':>5}  COLOR")
+    print(f"  {'#':>3}  {'V':>2}  {'BOX (x1,y1→x2,y2)':<24} {'PART':<11} {'NAME':<32} {'ID':>5}  COLOR")
     for it in result.items[: args.show_items]:
         box = f"{it.box[0]:.0f},{it.box[1]:.0f}→{it.box[2]:.0f},{it.box[3]:.0f}"
         score = f"{it.id_score:.2f}" if it.id_score is not None else "  - "
@@ -287,7 +288,7 @@ def cmd_scan(args) -> int:
             col = "—  " + (it.reason or "review")
         else:
             col = ""
-        print(f"  {it.index:>3}  {box:<24} {_clip(it.part_num or '?', 11):<11} "
+        print(f"  {it.index:>3}  {it.votes:>2}  {box:<24} {_clip(it.part_num or '?', 11):<11} "
               f"{_clip(it.name or '?', 32):<32} {score:>5}  {col}")
     if len(result.items) > args.show_items:
         print(f"  … {len(result.items) - args.show_items} more items (see --out / --show-items)")
@@ -365,6 +366,13 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--workers", type=int, default=4, help="parallel identification requests (default 4)")
     sc.add_argument("--min-id-score", type=float, default=0.30, dest="min_id_score",
                     help="min Brickognize confidence to accept a part (default 0.30)")
+    sc.add_argument("--multi", action="store_true",
+                    help="multi-pass detection: paint-out rounds × 4 rotations, consensus merge "
+                         "(slower, finds more pieces)")
+    sc.add_argument("--tiles", type=int, default=1,
+                    help="split the photo into N×N tiles for detection (2 = better for dense piles)")
+    sc.add_argument("--rounds", type=int, default=6,
+                    help="max paint-out rounds per view in --multi mode (default 6)")
     sc.add_argument("--no-identify", action="store_true",
                     help="detect only (no API calls): shows boxes, inventory will be empty")
     sc.add_argument("--no-color", action="store_true",

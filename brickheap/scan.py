@@ -37,6 +37,7 @@ class ScanItem:
     index: int
     box: tuple[float, float, float, float]
     det_score: float
+    votes: int = 1
     status: str = "review"          # "ok" | "review"
     bl_id: str | None = None
     part_num: str | None = None     # Rebrickable part number
@@ -145,6 +146,11 @@ def scan_photo(
     min_id_score: float = 0.30,
     colors: bool = True,
     workers: int = 4,
+    multipass: bool = False,
+    angles=(0, 90, 180, 270),
+    tiles: int = 1,
+    overlap: float = 0.2,
+    rounds: int = 6,
     log=None,
 ) -> ScanResult:
     """Detect every brick on the photo, identify and colour it.
@@ -153,19 +159,28 @@ def scan_photo(
     ``identify.BrickognizeClient`` (created automatically if None).
     When ``client`` is None and identification is impossible, items stay in
     ``review`` — the caller decides what to do with that.
-    """
-    from .detector import Detector as _Detector  # noqa: F401 (documentation)
 
+    ``multipass=True`` runs the detector in the rotating paint-out loop
+    (see ``multipass.py``): 4 rotations × tiles × paint-out rounds, merged by
+    consensus; each item then carries ``votes``.
+    """
     image = detector.load_image(image_path) if hasattr(detector, "load_image") else None
     if image is None:
         raise ValueError("detector has no load_image()")
-    detections = detector.detect(image)
+    if multipass:
+        from .multipass import detect_multipass
+        detections = detect_multipass(
+            detector, image, angles=angles, tiles=tiles, overlap=overlap,
+            max_rounds=rounds, log=log,
+        )
+    else:
+        detections = detector.detect(image)
     # stable reading order: top-to-bottom, left-to-right
     detections.sort(key=lambda d: (round(d.box[1] / 40), d.box[0]))
 
     items = [
         ScanItem(index=i + 1, box=(float(d.box[0]), float(d.box[1]), float(d.box[2]), float(d.box[3])),
-                 det_score=float(d.score))
+                 det_score=float(d.score), votes=int(getattr(d, "votes", 1)))
         for i, d in enumerate(detections)
     ]
 

@@ -118,9 +118,27 @@ pip install 'brickheap[scan]'          # numpy + pillow + onnxruntime (only for 
 #   ~/.cache/brickheap/models/brick-det.onnx   (or pass --model PATH / set BRICKHEAP_MODEL)
 
 python3 -m brickheap scan pile.jpg
-python3 -m brickheap scan pile.jpg --no-color        # ignore colours: shape-only matching
-python3 -m brickheap scan pile.jpg --out scan.json   # keep every item: box, score, candidates, colour
+python3 -m brickheap scan pile.jpg --multi            # paint-out rounds × 4 rotations + consensus merge
+python3 -m brickheap scan pile.jpg --multi --tiles 2  # + 2×2 overlapping tiles for dense piles
+python3 -m brickheap scan pile.jpg --no-color         # ignore colours: shape-only matching
+python3 -m brickheap scan pile.jpg --out scan.json    # keep every item: box, score, candidates, colour
 ```
+
+**Multi-pass detection (`--multi`)** — a single YOLO pass over a dense pile
+misses pieces (NMS collisions, small objects, overlapping parts), so the
+detector runs many times and the evidence is merged (`brickheap/multipass.py`):
+
+* **paint-out rounds** — after each pass the detected boxes are filled with the
+  local background colour (the median of the ring around the box) and the
+  detector runs again; pieces hidden behind a confident detection or suppressed
+  by NMS appear;
+* **rotations** — the same on the image rotated 0/90/180/270° (axis-aligned
+  YOLO boxes on a brick lying vertically are different from horizontal);
+* **tiles (`--tiles N`)** — split the photo into N×N overlapping tiles, detect
+  on each (small bricks are bigger relative to the network input);
+* **consensus merge** — boxes from all passes are clustered by IoU/containment;
+  each piece keeps the score-weighted mean box and `votes` = how many passes
+  found it (shown in the `V` column).
 
 What happens:
 

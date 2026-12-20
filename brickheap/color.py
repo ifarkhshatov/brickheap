@@ -56,12 +56,25 @@ def rgb_to_lab(rgb) -> np.ndarray:
     return np.stack([L, a_, b_], axis=-1)
 
 
-def load_palette(conn) -> list[dict]:
-    """Rebrickable colours with valid RGB, without '[Unknown]'."""
+def load_palette(conn, max_colors: int | None = 45) -> list[dict]:
+    """Rebrickable colours with valid RGB.
+
+    The full palette has 250+ colours, many of them exotic near-duplicates
+    (Modulex, Chrome, Pearl Titanium, HO …) — a Lab nearest-neighbour guess
+    lands on those instead of the basic colours. So by default we keep only
+    the ``max_colors`` most used colours of the catalogue (Black, White, Light
+    Bluish Gray, Red, Blue, …), computed from ``build_parts``.
+    """
+    freq: dict[int, int] = {}
+    for cid, q in conn.execute("SELECT color_id, SUM(qty) FROM build_parts GROUP BY color_id"):
+        freq[int(cid)] = int(q or 0)
+    rows = list(conn.execute("SELECT id, name, rgb, is_trans FROM colors ORDER BY id"))
+    rows = [r for r in rows if "[" not in r[1]]
+    if max_colors is not None:
+        rows.sort(key=lambda r: -freq.get(int(r[0]), 0))
+        rows = rows[:max_colors]
     out = []
-    for cid, name, rgb_hex, is_trans in conn.execute(
-        "SELECT id, name, rgb, is_trans FROM colors ORDER BY id"
-    ):
+    for cid, name, rgb_hex, is_trans in rows:
         rgb = hex_to_rgb(rgb_hex or "")
         if rgb is None or "unknown" in name.lower():
             continue
