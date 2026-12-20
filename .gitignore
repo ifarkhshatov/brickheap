@@ -1,0 +1,27 @@
+# data / models / local caches
+data/
+*.sqlite
+*.sqlite.tmp
+*.db
+*.onnx
+*.pt
+*.pth
+*.zip
+*.csv.gz
+*.part
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.env
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
